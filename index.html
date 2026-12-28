@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Viajes Privados | Yosmer Esqueda</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-dark: #16a34a;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+    }
+    h1 { margin: 0 0 4px; font-size: 1.4rem; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; color: var(--accent); }
+    p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    #qrcode {
+      background: #fff;
+      padding: 8px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      margin-top: 10px;
+    }
+    input, select, button {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 1rem;
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    #map {
+      height: 240px;
+      border-radius: 12px;
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      z-index: 1;
+    }
+    .price-box {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 12px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid var(--accent);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .price-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .btn-primary {
+      margin-top: 14px;
+      background: var(--accent);
+      color: #052e16;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-dark); color: #fff; }
+    .btn-secondary {
+      margin-top: 8px;
+      background: #334155;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Cabecera y Código QR -->
+    <div class="card header-row">
+      <div>
+        <h1>Viajes Directos</h1>
+        <p>Conductor: Yosmer Esqueda</p>
+        <p style="margin-top:6px;">Escanea el código QR para guardar esta app y pedir tu próximo viaje sin esperas.</p>
+      </div>
+      <div id="qrcode" title="Escanea para abrir"></div>
+    </div>
+
+    <!-- Mapa Interactivo -->
+    <div class="card">
+      <h2>1. Selecciona Origen y Destino</h2>
+      <p>Toca el mapa para marcar Origen (1er toque) y Destino (2do toque), o escribe los datos abajo.</p>
+      <div id="map"></div>
+      <button type="button" class="btn-secondary" onclick="resetMap()">Reiniciar puntos en el mapa</button>
+
+      <label for="origin">Punto de partida</label>
+      <input id="origin" type="text" placeholder="Ej. Av. San Martín 1234" />
+
+      <label for="destination">Destino</label>
+      <input id="destination" type="text" placeholder="Ej. Aeropuerto El Plumerillo" />
+    </div>
+
+    <!-- Calculadora de Tarifas -->
+    <div class="card">
+      <h2>2. Calculadora de Tarifa Estimada</h2>
+      <div class="row-2">
+        <div>
+          <label for="km">Distancia (km)</label>
+          <input id="km" type="number" min="0" step="0.1" value="5" oninput="calcPrice()" />
+        </div>
+        <div>
+          <label for="mins">Tiempo est. (min)</label>
+          <input id="mins" type="number" min="0" step="1" value="12" oninput="calcPrice()" />
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div>
+          <label for="baseFare">Bajada de bandera ($)</label>
+          <input id="baseFare" type="number" min="0" step="100" value="1500" oninput="calcPrice()" />
+        </div>
+        <div>
+          <label for="perKm">Tarifa por km ($)</label>
+          <input id="perKm" type="number" min="0" step="50" value="650" oninput="calcPrice()" />
+        </div>
+      </div>
+
+      <div class="price-box">
+        <div>
+          <div style="font-size:0.85rem;color:var(--muted);">Total estimado</div>
+          <div style

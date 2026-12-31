@@ -164,7 +164,73 @@
           <input id="perKm" type="number" min="0" step="50" value="650" oninput="calcPrice()" />
         </div>
       </div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      const qrBox = document.getElementById("qrcode");
+      if (typeof QRCode !== "undefined" && qrBox) {
+        qrBox.innerHTML = "";
+        new QRCode(qrBox, {
+          text: window.location.href,
+          width: 96,
+          height: 96,
+          colorDark: "#0f172a",
+          colorLight: "#ffffff"
+        });
+      }
 
+      if (typeof L !== "undefined") {
+        const defaultCoords = [-32.8895, -68.8458];
+        const map = L.map("map").setView(defaultCoords, 13);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "© OpenStreetMap"
+        }).addTo(map);
+
+        let originMarker = null;
+        let destMarker = null;
+        let routeLine = null;
+
+        function haversineKm(lat1, lon1, lat2, lon2) {
+          const R = 6371;
+          const dLat = (lat2 - lat1) * Math.PI / 180;
+          const dLon = (lon2 - lon1) * Math.PI / 180;
+          const a = Math.sin(dLat/2)**2 +
+                    Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+          return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        map.on("click", (e) => {
+          const { lat, lng } = e.latlng;
+          if (!originMarker) {
+            originMarker = L.marker([lat, lng]).addTo(map).bindPopup("Origen").openPopup();
+            document.getElementById("origin").value = lat.toFixed(5) + ", " + lng.toFixed(5);
+          } else if (!destMarker) {
+            destMarker = L.marker([lat, lng]).addTo(map).bindPopup("Destino").openPopup();
+            document.getElementById("destination").value = lat.toFixed(5) + ", " + lng.toFixed(5);
+            const p1 = originMarker.getLatLng();
+            const p2 = destMarker.getLatLng();
+            routeLine = L.polyline([p1, p2], { color: "#22c55e", weight: 4 }).addTo(map);
+            const dist = +(haversineKm(p1.lat, p1.lng, p2.lat, p2.lng) * 1.25).toFixed(1);
+            const estMins = Math.max(3, Math.round(dist * 2.4));
+            document.getElementById("km").value = dist;
+            document.getElementById("mins").value = estMins;
+            calcPrice();
+          }
+        });
+
+        window.resetMap = function() {
+          if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
+          if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+          if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+          document.getElementById("origin").value = "";
+          document.getElementById("destination").value = "";
+        };
+
+        setTimeout(() => map.invalidateSize(), 200);
+      }
+    });
+  </script>
       <div class="price-box">
         <div>
           <div style="font-size:0.85rem;color:var(--muted);">Total estimado</div>

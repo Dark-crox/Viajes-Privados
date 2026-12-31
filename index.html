@@ -14,6 +14,7 @@
       --accent: #22c55e;
       --accent-dark: #16a34a;
       --border: #334155;
+      --danger: #ef4444;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -76,6 +77,15 @@
       background: #0f172a;
       color: var(--text);
       font-size: 1rem;
+    }
+    input.invalid {
+      border-color: var(--danger);
+    }
+    .error-msg {
+      color: #fca5a5;
+      font-size: 0.82rem;
+      margin-top: 4px;
+      display: none;
     }
     .suggestions {
       position: absolute;
@@ -186,8 +196,9 @@
     <div class="card">
       <h2>2. Solicitar viaje</h2>
       <div class="field-wrap">
-        <label for="clientName">Tu nombre</label>
-        <input id="clientName" type="text" placeholder="Nombre del pasajero" />
+        <label for="clientName">Tu nombre *</label>
+        <input id="clientName" type="text" required placeholder="Nombre y apellido del pasajero" oninput="clearNameError()" />
+        <div id="nameError" class="error-msg">Ingresa tu nombre para poder solicitar el viaje.</div>
       </div>
 
       <button type="button" class="btn-primary" onclick="requestRide()">Solicitar por WhatsApp</button>
@@ -202,6 +213,7 @@
     const BASE_FARE = 1500;
     const PRICE_PER_KM = 850;
     const PRICE_PER_MIN = 30;
+    const ROUND_STEP = 500;
     const MENDOZA_COORDS = [-32.8895, -68.8458];
 
     let originPoint = null;
@@ -214,6 +226,19 @@
     let originMarker = null;
     let destMarker = null;
     let routeLayer = null;
+
+    function roundToStep(amount, step = ROUND_STEP) {
+      return Math.round(amount / step) * step;
+    }
+
+    function clearNameError() {
+      const input = document.getElementById("clientName");
+      const err = document.getElementById("nameError");
+      if (input.value.trim()) {
+        input.classList.remove("invalid");
+        err.style.display = "none";
+      }
+    }
 
     function renderQr() {
       const qrBox = document.getElementById("qrcode");
@@ -316,9 +341,8 @@
         const route = data.routes[0];
         estimatedKm = route.distance / 1000;
         estimatedMins = Math.max(1, Math.round(route.duration / 60));
-        estimatedTotal = Math.round(
-          BASE_FARE + (estimatedKm * PRICE_PER_KM) + (estimatedMins * PRICE_PER_MIN)
-        );
+        const rawTotal = BASE_FARE + (estimatedKm * PRICE_PER_KM) + (estimatedMins * PRICE_PER_MIN);
+        estimatedTotal = roundToStep(rawTotal, ROUND_STEP);
 
         if (routeLayer && map) map.removeLayer(routeLayer);
         if (map) {
@@ -415,10 +439,34 @@
       }
     }
 
+    function buildNavigationUrl() {
+      const originParam = originPoint
+        ? `${originPoint.lat},${originPoint.lon}`
+        : document.getElementById("origin").value.trim();
+      const destParam = destPoint
+        ? `${destPoint.lat},${destPoint.lon}`
+        : document.getElementById("destination").value.trim();
+      return (
+        "https://www.google.com/maps/dir/?api=1" +
+        "&origin=" + encodeURIComponent(originParam) +
+        "&destination=" + encodeURIComponent(destParam) +
+        "&travelmode=driving"
+      );
+    }
+
     function requestRide() {
-      const name = document.getElementById("clientName").value.trim() || "Cliente";
+      const nameInput = document.getElementById("clientName");
+      const nameError = document.getElementById("nameError");
+      const name = nameInput.value.trim();
       const origin = document.getElementById("origin").value.trim();
       const dest = document.getElementById("destination").value.trim();
+
+      if (!name) {
+        nameInput.classList.add("invalid");
+        nameError.style.display = "block";
+        nameInput.focus();
+        return;
+      }
 
       if (!origin || !dest) {
         alert("Por favor indica el punto de partida y el destino.");
@@ -426,11 +474,13 @@
       }
 
       const totalText = estimatedTotal ? "$" + estimatedTotal.toLocaleString("es-AR") : "A cotizar";
+      const navUrl = buildNavigationUrl();
       const msg = encodeURIComponent(
         "Hola Yosmer, soy " + name + ". Quisiera solicitar un viaje:\n" +
         "• Origen: " + origin + "\n" +
         "• Destino: " + dest + "\n" +
-        "• Total estimado: " + totalText
+        "• Total estimado: " + totalText + "\n" +
+        "• Ruta (Maps/GPS): " + navUrl
       );
       window.open("https://wa.me/" + DRIVER_PHONE + "?text=" + msg, "_blank");
     }

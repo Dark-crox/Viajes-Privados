@@ -109,12 +109,29 @@
     }
     .suggestion-item:last-child { border-bottom: none; }
     .suggestion-item:hover { background: #1e293b; }
+    .schedule-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: end;
+      margin-top: 10px;
+    }
+    .btn-inline {
+      width: auto;
+      padding: 12px 14px;
+      background: #334155;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
     #map {
-      height: 240px;
+      height: 250px;
       border-radius: 12px;
       margin-top: 14px;
       border: 1px solid var(--border);
       z-index: 1;
+      cursor: crosshair;
     }
     .status-text {
       margin-top: 8px;
@@ -131,11 +148,18 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+    }
+    .price-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 2px;
     }
     .price-value {
       font-size: 1.7rem;
       font-weight: 700;
       color: var(--accent);
+      white-space: nowrap;
     }
     .btn-primary {
       margin-top: 14px;
@@ -171,334 +195,22 @@
 
       <div class="field-wrap">
         <label for="origin">Punto de partida</label>
-        <input id="origin" type="text" autocomplete="off" placeholder="Escribe calle y altura (ej. Av. San Martín 1200)" />
+        <input id="origin" type="text" autocomplete="off" placeholder="Escribe calle y altura o toca el mapa" />
         <div id="origin-list" class="suggestions"></div>
       </div>
 
       <div class="field-wrap">
         <label for="destination">Destino</label>
-        <input id="destination" type="text" autocomplete="off" placeholder="Escribe calle o lugar (ej. Palmares, Aeropuerto)" />
+        <input id="destination" type="text" autocomplete="off" placeholder="Escribe calle/lugar o toca el mapa" />
         <div id="destination-list" class="suggestions"></div>
       </div>
 
-      <div id="map"></div>
-      <div id="routeStatus" class="status-text">Selecciona origen y destino de la lista para calcular el total.</div>
-      <button type="button" class="btn-secondary" onclick="clearTrip()">Limpiar direcciones</button>
-
-      <div class="price-box">
+      <div class="schedule-row">
         <div>
-          <div style="font-size:0.9rem;color:var(--muted);">Total estimado</div>
+          <label for="tripDateTime">Fecha y hora (opcional si es para otro momento)</label>
+          <input id="tripDateTime" type="datetime-local" onchange="recalculateFromStoredRoute()" />
         </div>
-        <div class="price-value" id="totalPrice">--</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>2. Solicitar viaje</h2>
-      <div class="field-wrap">
-        <label for="clientName">Tu nombre *</label>
-        <input id="clientName" type="text" required placeholder="Nombre y apellido del pasajero" oninput="clearNameError()" />
-        <div id="nameError" class="error-msg">Ingresa tu nombre para poder solicitar el viaje.</div>
+        <button type="button" class="btn-inline" onclick="setScheduleNow()">Ahora</button>
       </div>
 
-      <button type="button" class="btn-primary" onclick="requestRide()">Solicitar por WhatsApp</button>
-    </div>
-  </div>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script>
-    // Configuración interna (no visible para el pasajero)
-    const DRIVER_PHONE = "5492615348079";
-    const BASE_FARE = 2500;
-    const PRICE_PER_KM = 990;
-    const PRICE_PER_MIN = 30;
-    const ROUND_STEP = 500;
-    const MENDOZA_COORDS = [-32.8895, -68.8458];
-
-    let originPoint = null;
-    let destPoint = null;
-    let estimatedKm = 0;
-    let estimatedMins = 0;
-    let estimatedTotal = null;
-
-    let map = null;
-    let originMarker = null;
-    let destMarker = null;
-    let routeLayer = null;
-
-    function roundToStep(amount, step = ROUND_STEP) {
-      return Math.round(amount / step) * step;
-    }
-
-    function clearNameError() {
-      const input = document.getElementById("clientName");
-      const err = document.getElementById("nameError");
-      if (input.value.trim()) {
-        input.classList.remove("invalid");
-        err.style.display = "none";
-      }
-    }
-
-    function renderQr() {
-      const qrBox = document.getElementById("qrcode");
-      if (!qrBox) return;
-      qrBox.innerHTML = "";
-      const url = window.location.href;
-      if (typeof QRCode !== "undefined") {
-        try {
-          new QRCode(qrBox, {
-            text: url,
-            width: 96,
-            height: 96,
-            colorDark: "#0f172a",
-            colorLight: "#ffffff"
-          });
-          return;
-        } catch (_) {}
-      }
-      const img = document.createElement("img");
-      img.width = 96;
-      img.height = 96;
-      img.alt = "QR";
-      img.src = "https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=" + encodeURIComponent(url);
-      qrBox.appendChild(img);
-    }
-
-    function initMap() {
-      if (typeof L === "undefined") return;
-      map = L.map("map", { preferCanvas: true }).setView(MENDOZA_COORDS, 13);
-      const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "© OpenStreetMap"
-      });
-      const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-        attribution: "© CartoDB"
-      });
-      let errs = 0;
-      osm.on("tileerror", () => {
-        errs += 1;
-        if (errs >= 3 && !map.hasLayer(carto)) {
-          map.removeLayer(osm);
-          carto.addTo(map);
-        }
-      });
-      osm.addTo(map);
-      setTimeout(() => map.invalidateSize(), 250);
-    }
-
-    function updateMarkers() {
-      if (!map) return;
-      if (originMarker) map.removeLayer(originMarker);
-      if (destMarker) map.removeLayer(destMarker);
-
-      if (originPoint) {
-        originMarker = L.marker([originPoint.lat, originPoint.lon]).addTo(map).bindPopup("Origen");
-      }
-      if (destPoint) {
-        destMarker = L.marker([destPoint.lat, destPoint.lon]).addTo(map).bindPopup("Destino");
-      }
-      if (originPoint && destPoint) {
-        const bounds = L.latLngBounds([
-          [originPoint.lat, originPoint.lon],
-          [destPoint.lat, destPoint.lon]
-        ]);
-        map.fitBounds(bounds.pad(0.2));
-      } else if (originPoint) {
-        map.setView([originPoint.lat, originPoint.lon], 14);
-      } else if (destPoint) {
-        map.setView([destPoint.lat, destPoint.lon], 14);
-      }
-    }
-
-    async function calculateStreetRoute() {
-      const statusEl = document.getElementById("routeStatus");
-      const totalEl = document.getElementById("totalPrice");
-
-      if (!originPoint || !destPoint) {
-        estimatedTotal = null;
-        totalEl.textContent = "--";
-        statusEl.textContent = "Selecciona origen y destino de la lista para calcular el total.";
-        return;
-      }
-
-      statusEl.textContent = "Calculando ruta por calles...";
-      totalEl.textContent = "...";
-
-      try {
-        const url =
-          `https://router.project-osrm.org/route/v1/driving/` +
-          `${originPoint.lon},${originPoint.lat};${destPoint.lon},${destPoint.lat}` +
-          `?overview=full&geometries=geojson`;
-        const res = await fetch(url);
-        const data = await res.json();
-
-        if (!data.routes || !data.routes.length) {
-          throw new Error("Sin ruta");
-        }
-
-        const route = data.routes[0];
-        estimatedKm = route.distance / 1000;
-        estimatedMins = Math.max(1, Math.round(route.duration / 60));
-        const rawTotal = BASE_FARE + (estimatedKm * PRICE_PER_KM) + (estimatedMins * PRICE_PER_MIN);
-        estimatedTotal = roundToStep(rawTotal, ROUND_STEP);
-
-        if (routeLayer && map) map.removeLayer(routeLayer);
-        if (map) {
-          routeLayer = L.geoJSON(route.geometry, {
-            style: { color: "#22c55e", weight: 5, opacity: 0.9 }
-          }).addTo(map);
-          map.fitBounds(routeLayer.getBounds().pad(0.15));
-        }
-
-        totalEl.textContent = "$" + estimatedTotal.toLocaleString("es-AR");
-        statusEl.textContent = "Ruta calculada por calles.";
-      } catch (_) {
-        estimatedTotal = null;
-        totalEl.textContent = "--";
-        statusEl.textContent = "No se pudo calcular la ruta ahora. Intenta elegir otra dirección.";
-      }
-    }
-
-    function setupAutocomplete(inputId, listId, onSelect) {
-      const input = document.getElementById(inputId);
-      const list = document.getElementById(listId);
-      let timer = null;
-      let controller = null;
-
-      input.addEventListener("input", () => {
-        const q = input.value.trim();
-        clearTimeout(timer);
-        if (q.length < 3) {
-          list.style.display = "none";
-          return;
-        }
-        timer = setTimeout(async () => {
-          if (controller) controller.abort();
-          controller = new AbortController();
-          try {
-            const viewbox = "-69.1,-32.7,-68.6,-33.2";
-            const url =
-              `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5` +
-              `&countrycodes=ar&viewbox=${encodeURIComponent(viewbox)}` +
-              `&q=${encodeURIComponent(q + " Mendoza")}`;
-            const res = await fetch(url, {
-              signal: controller.signal,
-              headers: { "Accept-Language": "es" }
-            });
-            const items = await res.json();
-            list.innerHTML = "";
-            if (!Array.isArray(items) || items.length === 0) {
-              list.style.display = "none";
-              return;
-            }
-            items.forEach((item) => {
-              const div = document.createElement("div");
-              div.className = "suggestion-item";
-              div.textContent = item.display_name;
-              div.addEventListener("click", () => {
-                const shortName = item.display_name.split(",").slice(0, 3).join(",").trim();
-                input.value = shortName;
-                list.style.display = "none";
-                onSelect({
-                  label: shortName,
-                  lat: parseFloat(item.lat),
-                  lon: parseFloat(item.lon)
-                });
-              });
-              list.appendChild(div);
-            });
-            list.style.display = "block";
-          } catch (_) {}
-        }, 350);
-      });
-
-      document.addEventListener("click", (e) => {
-        if (!input.contains(e.target) && !list.contains(e.target)) {
-          list.style.display = "none";
-        }
-      });
-    }
-
-    function clearTrip() {
-      originPoint = null;
-      destPoint = null;
-      estimatedKm = 0;
-      estimatedMins = 0;
-      estimatedTotal = null;
-      document.getElementById("origin").value = "";
-      document.getElementById("destination").value = "";
-      document.getElementById("totalPrice").textContent = "--";
-      document.getElementById("routeStatus").textContent = "Selecciona origen y destino de la lista para calcular el total.";
-      if (map) {
-        if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
-        if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
-        if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
-        map.setView(MENDOZA_COORDS, 13);
-      }
-    }
-
-    function buildNavigationUrl() {
-      const originParam = originPoint
-        ? `${originPoint.lat},${originPoint.lon}`
-        : document.getElementById("origin").value.trim();
-      const destParam = destPoint
-        ? `${destPoint.lat},${destPoint.lon}`
-        : document.getElementById("destination").value.trim();
-      return (
-        "https://www.google.com/maps/dir/?api=1" +
-        "&origin=" + encodeURIComponent(originParam) +
-        "&destination=" + encodeURIComponent(destParam) +
-        "&travelmode=driving"
-      );
-    }
-
-    function requestRide() {
-      const nameInput = document.getElementById("clientName");
-      const nameError = document.getElementById("nameError");
-      const name = nameInput.value.trim();
-      const origin = document.getElementById("origin").value.trim();
-      const dest = document.getElementById("destination").value.trim();
-
-      if (!name) {
-        nameInput.classList.add("invalid");
-        nameError.style.display = "block";
-        nameInput.focus();
-        return;
-      }
-
-      if (!origin || !dest) {
-        alert("Por favor indica el punto de partida y el destino.");
-        return;
-      }
-
-      const totalText = estimatedTotal ? "$" + estimatedTotal.toLocaleString("es-AR") : "A cotizar";
-      const navUrl = buildNavigationUrl();
-      const msg = encodeURIComponent(
-        "Hola Yosmer, soy " + name + ". Quisiera solicitar un viaje:\n" +
-        "• Origen: " + origin + "\n" +
-        "• Destino: " + dest + "\n" +
-        "• Total estimado: " + totalText + "\n" +
-        "• Ruta (Maps/GPS): " + navUrl
-      );
-      window.open("https://wa.me/" + DRIVER_PHONE + "?text=" + msg, "_blank");
-    }
-
-    window.addEventListener("load", () => {
-      renderQr();
-      initMap();
-      setupAutocomplete("origin", "origin-list", (pt) => {
-        originPoint = pt;
-        updateMarkers();
-        calculateStreetRoute();
-      });
-      setupAutocomplete("destination", "destination-list", (pt) => {
-        destPoint = pt;
-        updateMarkers();
-        calculateStreetRoute();
-      });
-    });
-  </script>
-</body>
-</html>
+      <div id="map
